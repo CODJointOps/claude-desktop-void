@@ -36,13 +36,14 @@ jobs:
           gpg --batch --with-colons --fingerprint \
             | awk -F: '/^fpr:/{print $10}' | grep -qx "$SIGNING_FPR"
 
-          curl -fsSLo InRelease "$REPO_URL/dists/stable/InRelease"
-          gpg --batch --verify InRelease
+          curl -fsSLo Release "$REPO_URL/dists/stable/Release"
+          curl -fsSLo Release.gpg "$REPO_URL/dists/stable/Release.gpg"
+          gpg --batch --verify Release.gpg Release
 
           # gpg validates the signature but not the index's own freshness;
           # apt enforces Valid-Until and so must we, or a replayed old index
           # could pin us to a superseded build.
-          VALID_UNTIL=$(sed -n 's/^Valid-Until: //p' InRelease)
+          VALID_UNTIL=$(sed -n 's/^Valid-Until: //p' Release)
           if [[ $(date -u -d "$VALID_UNTIL" +%s) -lt $(date -u +%s) ]]; then
             echo "Repository index expired at $VALID_UNTIL"
             exit 1
@@ -58,11 +59,11 @@ jobs:
             path="main/binary-$arch/Packages.gz"
             curl -fsSLo "Packages-$arch.gz" "$REPO_URL/dists/stable/$path"
 
-            # The SHA256 block of InRelease is the signed root of trust for
+            # The SHA256 block of Release is the signed root of trust for
             # each index file; anything not listed there is not Anthropic's.
             want=$(awk -v p="$path" '
               /^SHA256:/{s=1;next} /^[A-Za-z]/{s=0}
-              s && $3==p {print $1}' InRelease)
+              s && $3==p {print $1}' Release)
             got=$(sha256sum "Packages-$arch.gz" | awk '{print $1}')
             if [[ -z "$want" || "$want" != "$got" ]]; then
               echo "Packages index for $arch does not match the signed Release"
